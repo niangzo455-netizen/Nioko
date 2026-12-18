@@ -70,6 +70,16 @@ service cloud.firestore {
       );
     }
 
+    function isApprovedMerchant() {
+      return isSignedIn()
+        && isVerifiedIdentity()
+        && userDocExists(request.auth.uid)
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'merchant'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active'
+        && exists(/databases/$(database)/documents/merchantProfiles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/merchantProfiles/$(request.auth.uid)).data.verificationStatus == 'approved';
+    }
+
     function isValidPhoneOrNull(value) {
       return value == null || (
         value is string
@@ -364,10 +374,170 @@ service cloud.firestore {
         && data.action.size() >= 2
         && data.action.size() <= 64
         && isValidId(data.targetId)
-        && data.targetType in ['user', 'merchantProfile', 'courierProfile', 'roleRequest']
+        && data.targetType in ['user', 'merchantProfile', 'courierProfile', 'roleRequest', 'delivery', 'pricingRule']
         && data.timestamp is timestamp
         && data.metadata is map
         && data.metadata.keys().size() <= 10;
+    }
+
+    function isValidDeliveryParcelNature(nature) {
+      return nature in [
+        'Vêtements et accessoires',
+        'Chaussures',
+        'Cosmétiques et beauté',
+        'Alimentation',
+        'Électronique',
+        'Cadeaux et décoration',
+        'Documents',
+        'Autres'
+      ];
+    }
+
+    function isValidDeliveryTimeSlot(slot) {
+      return slot in [
+        'des-que-possible',
+        'matin-09-12',
+        'apres-midi-12-16',
+        'soir-16-20'
+      ];
+    }
+
+    function isValidDeliveryStatus(status) {
+      return status in [
+        'pending',
+        'cancelled',
+        'assigned',
+        'picked_up',
+        'in_transit',
+        'delivered'
+      ];
+    }
+
+    function isValidPricingRule(data, ruleId) {
+      return data.keys().hasOnly([
+          'ruleId',
+          'fromZone',
+          'toZone',
+          'active',
+          'baseFeeFcfa',
+          'extraParcelFeeFcfa',
+          'currency',
+          'version',
+          'label',
+          'estimatedMinutes',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().size() == 12
+        && isValidPilotZone(data.fromZone)
+        && isValidPilotZone(data.toZone)
+        && data.ruleId == ruleId
+        && data.ruleId == data.fromZone + '__' + data.toZone
+        && data.active is bool
+        && data.baseFeeFcfa is int && data.baseFeeFcfa >= 100 && data.baseFeeFcfa <= 50000
+        && data.extraParcelFeeFcfa is int && data.extraParcelFeeFcfa >= 0 && data.extraParcelFeeFcfa <= 20000
+        && data.currency == 'FCFA'
+        && data.version is int && data.version >= 1 && data.version <= 1000
+        && data.label is string && data.label.size() >= 2 && data.label.size() <= 120
+        && data.estimatedMinutes is int && data.estimatedMinutes >= 5 && data.estimatedMinutes <= 180
+        && data.updatedAt is timestamp
+        && isValidId(data.updatedBy);
+    }
+
+    function isValidDeliveryPickup(p) {
+      return p is map
+        && p.keys().hasOnly(['zoneId', 'address', 'contactName', 'contactPhone', 'instructions'])
+        && p.keys().size() == 5
+        && isValidPilotZone(p.zoneId)
+        && p.address is string && p.address.size() >= 4 && p.address.size() <= 200
+        && p.contactName is string && p.contactName.size() >= 2 && p.contactName.size() <= 100
+        && p.contactPhone is string && p.contactPhone.matches('^\\+[1-9][0-9]{6,14}$')
+        && (p.instructions == null || (p.instructions is string && p.instructions.size() <= 300));
+    }
+
+    function isValidDeliveryDropoff(d) {
+      return d is map
+        && d.keys().hasOnly(['zoneId', 'recipientName', 'recipientPhone', 'address', 'instructions'])
+        && d.keys().size() == 5
+        && isValidPilotZone(d.zoneId)
+        && d.recipientName is string && d.recipientName.size() >= 2 && d.recipientName.size() <= 100
+        && d.recipientPhone is string && d.recipientPhone.matches('^\\+[1-9][0-9]{6,14}$')
+        && d.address is string && d.address.size() >= 4 && d.address.size() <= 200
+        && (d.instructions == null || (d.instructions is string && d.instructions.size() <= 300));
+    }
+
+    function isValidDeliveryParcel(p) {
+      return p is map
+        && p.keys().hasOnly(['nature', 'description', 'quantity', 'specialInstructions'])
+        && p.keys().size() == 4
+        && isValidDeliveryParcelNature(p.nature)
+        && (p.description == null || (p.description is string && p.description.size() <= 500))
+        && p.quantity is int && p.quantity >= 1 && p.quantity <= 20
+        && (p.specialInstructions == null || (p.specialInstructions is string && p.specialInstructions.size() <= 300));
+    }
+
+    function isValidDeliverySchedule(s) {
+      return s is map
+        && s.keys().hasOnly(['requestedDate', 'timeSlot'])
+        && s.keys().size() == 2
+        && (s.requestedDate == null || (s.requestedDate is string && s.requestedDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && isValidDeliveryTimeSlot(s.timeSlot);
+    }
+
+    function pricingMatchesRuleData(data, rule) {
+      let pr = data.pricing;
+      return pr is map
+        && pr.keys().hasOnly([
+          'ruleId', 'ruleVersion', 'baseFeeFcfa', 'extraParcelFeeFcfa',
+          'parcelCount', 'estimatedTotalFcfa', 'currency', 'priceStatus',
+          'source', 'validatedAt', 'validatedBy'
+        ])
+        && pr.keys().size() == 11
+        && rule.active == true
+        && pr.ruleId == rule.ruleId
+        && pr.ruleVersion == rule.version
+        && pr.baseFeeFcfa is int && pr.baseFeeFcfa == rule.baseFeeFcfa
+        && pr.extraParcelFeeFcfa is int && pr.extraParcelFeeFcfa == rule.extraParcelFeeFcfa
+        && pr.parcelCount is int && pr.parcelCount == data.parcel.quantity
+        && pr.estimatedTotalFcfa is int
+        && pr.estimatedTotalFcfa == rule.baseFeeFcfa + (data.parcel.quantity - 1) * rule.extraParcelFeeFcfa
+        && pr.currency == 'FCFA'
+        && pr.priceStatus == 'estimated'
+        && pr.source == 'published_pricing_rule'
+        && pr.validatedAt == null
+        && pr.validatedBy == null;
+    }
+
+    function matchesPublishedPricingRule(data) {
+      let ruleId = data.pickup.zoneId + '__' + data.dropoff.zoneId;
+      let rulePath = /databases/$(database)/documents/pricingRules/$(ruleId);
+      return exists(rulePath) && pricingMatchesRuleData(data, get(rulePath).data);
+    }
+
+    function isValidDeliveryCreate(data, deliveryId) {
+      return data.keys().hasOnly([
+          'deliveryId', 'reference', 'merchantId', 'merchantBusinessName', 'status',
+          'pickup', 'dropoff', 'parcel', 'schedule', 'pricing',
+          'assignedCourierId', 'assignedAt', 'adminNotes',
+          'cancellationReason', 'cancelledAt', 'cancelledBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().size() == 18
+        && isValidId(deliveryId)
+        && data.deliveryId == deliveryId
+        && data.reference is string && data.reference.size() >= 6 && data.reference.size() <= 24
+        && data.merchantBusinessName is string && data.merchantBusinessName.size() >= 2 && data.merchantBusinessName.size() <= 100
+        && data.status == 'pending'
+        && data.assignedCourierId == null
+        && data.assignedAt == null
+        && data.adminNotes == null
+        && data.cancellationReason == null
+        && data.cancelledAt == null
+        && data.cancelledBy == null
+        && isValidDeliveryPickup(data.pickup)
+        && isValidDeliveryDropoff(data.dropoff)
+        && isValidDeliveryParcel(data.parcel)
+        && isValidDeliverySchedule(data.schedule);
     }
 
     // ---------- Collection Rules ----------
@@ -670,10 +840,93 @@ service cloud.firestore {
               'COURIER_PROFILE_RESUBMITTED',
               'ROLE_REQUEST_SUBMITTED',
               'PROVIDER_LINKED'
-            ])
+            ]) ||
+          (incoming().targetType == 'delivery'
+            && incoming().action == 'DELIVERY_REQUEST_CREATED'
+            && getAfter(/databases/$(database)/documents/deliveries/$(incoming().targetId)).data.merchantId == request.auth.uid) ||
+          (incoming().targetType == 'delivery'
+            && incoming().action == 'DELIVERY_REQUEST_CANCELLED'
+            && getAfter(/databases/$(database)/documents/deliveries/$(incoming().targetId)).data.merchantId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/deliveries/$(incoming().targetId)).data.status == 'cancelled')
         );
 
       allow update, delete: if false;
+    }
+
+    // Published pricing rules (integer FCFA amounts, admin write-only, active rules readable by signed-in users)
+    match /pricingRules/{ruleId} {
+      allow get: if isAdmin() || (isSignedIn() && existing().active == true);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.active == true);
+
+      allow create: if isAdmin()
+        && isValidPricingRule(incoming(), ruleId)
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid;
+
+      allow update: if isAdmin()
+        && isValidPricingRule(incoming(), ruleId)
+        && incoming().fromZone == existing().fromZone
+        && incoming().toZone == existing().toZone
+        && incoming().ruleId == existing().ruleId
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid;
+
+      allow delete: if false;
+    }
+
+    // Delivery requests (Step 03B: approved merchant creates & cancels pending only; pricing verified against /pricingRules)
+    match /deliveries/{deliveryId} {
+      allow get: if isValidId(deliveryId) && isSignedIn() && (existing().merchantId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.merchantId == request.auth.uid);
+
+      allow create: if isApprovedMerchant()
+        && incoming().merchantId == request.auth.uid
+        && isValidDeliveryCreate(incoming(), deliveryId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && matchesPublishedPricingRule(incoming());
+
+      allow update: if isSignedIn()
+        && isValidId(deliveryId)
+        && incoming().updatedAt == request.time
+        && (
+          // Approved merchant can strictly cancel own pending delivery (no dispatch/pricing/ownership edits)
+          (isApprovedMerchant()
+            && existing().merchantId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'cancelled'
+            && incoming().cancelledAt == request.time
+            && incoming().cancelledBy == request.auth.uid
+            && (incoming().cancellationReason == null || (
+              incoming().cancellationReason is string
+              && incoming().cancellationReason.size() >= 4
+              && incoming().cancellationReason.size() <= 300
+            ))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'cancellationReason',
+              'cancelledAt',
+              'cancelledBy',
+              'updatedAt'
+            ])) ||
+          // Admin can cancel or add administrative notes (dispatch/assignment deferred to Step 03C)
+          (isAdmin()
+            && existing().status == 'pending'
+            && incoming().status in ['pending', 'cancelled']
+            && (incoming().status != 'cancelled' || (incoming().cancelledAt == request.time && incoming().cancelledBy == request.auth.uid))
+            && isValidOptionalString(incoming().adminNotes, 500)
+            && isValidOptionalString(incoming().cancellationReason, 300)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'adminNotes',
+              'cancellationReason',
+              'cancelledAt',
+              'cancelledBy',
+              'updatedAt'
+            ]))
+        );
+
+      allow delete: if false;
     }
   }
 }

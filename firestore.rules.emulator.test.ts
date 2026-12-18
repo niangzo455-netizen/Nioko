@@ -18,6 +18,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 const PROJECT_ID = 'nioko-security-audit';
@@ -186,6 +187,25 @@ async function seedBaseData() {
       updatedAt: ts,
     });
 
+    await setDoc(doc(db, 'merchantProfiles', 'merchant-b'), {
+      userId: 'merchant-b',
+      businessName: 'Atelier Beta',
+      ownerFullName: 'Mariama Ba',
+      businessPhone: '+221773334455',
+      businessEmail: 'beta@nioko.sn',
+      businessCategory: 'Chaussures',
+      zone: 'yoff',
+      address: 'Yoff Layène Villa 8',
+      description: null,
+      logoUrl: null,
+      verificationStatus: 'approved',
+      rejectionReason: null,
+      reviewedAt: ts,
+      reviewedBy: 'admin-marker-uid',
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
     await setDoc(doc(db, 'merchantProfiles', 'merchant-rejected'), {
       userId: 'merchant-rejected',
       businessName: 'Boutique Test',
@@ -203,6 +223,36 @@ async function seedBaseData() {
       reviewedBy: 'admin-marker-uid',
       createdAt: ts,
       updatedAt: ts,
+    });
+
+    await setDoc(doc(db, 'pricingRules', 'camberene-2__yoff'), {
+      ruleId: 'camberene-2__yoff',
+      fromZone: 'camberene-2',
+      toZone: 'yoff',
+      active: true,
+      baseFeeFcfa: 1500,
+      extraParcelFeeFcfa: 300,
+      currency: 'FCFA',
+      version: 1,
+      label: 'Cambérène 2 → Yoff',
+      estimatedMinutes: 26,
+      updatedAt: ts,
+      updatedBy: 'admin-marker-uid',
+    });
+
+    await setDoc(doc(db, 'pricingRules', 'yoff__parcelles-assainies'), {
+      ruleId: 'yoff__parcelles-assainies',
+      fromZone: 'yoff',
+      toZone: 'parcelles-assainies',
+      active: false,
+      baseFeeFcfa: 1500,
+      extraParcelFeeFcfa: 300,
+      currency: 'FCFA',
+      version: 1,
+      label: 'Yoff → Parcelles Assainies (inactive)',
+      estimatedMinutes: 28,
+      updatedAt: ts,
+      updatedBy: 'admin-marker-uid',
     });
 
     await setDoc(doc(db, 'courierProfiles', 'courier-pending'), {
@@ -864,4 +914,398 @@ test('12. Audit logs are strictly immutable (cannot be updated, deleted, or spoo
       metadata: {},
     })
   );
+});
+
+function buildValidDeliveryPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    deliveryId: 'del-valid-1',
+    reference: 'NK-261218-AB12',
+    merchantId: 'merchant-a',
+    merchantBusinessName: 'Atelier Alpha',
+    status: 'pending',
+    pickup: {
+      zoneId: 'camberene-2',
+      address: 'Cambérène 2 Villa 12',
+      contactName: 'Awa Diop',
+      contactPhone: '+221771112233',
+      instructions: null,
+    },
+    dropoff: {
+      zoneId: 'yoff',
+      recipientName: 'Moussa Sow',
+      recipientPhone: '+221774445566',
+      address: 'Yoff Tonghor rue 12',
+      instructions: 'Appeler en arrivant',
+    },
+    parcel: {
+      nature: 'Vêtements et accessoires',
+      description: 'Commande #42',
+      quantity: 2,
+      specialInstructions: null,
+    },
+    schedule: {
+      requestedDate: '2026-12-20',
+      timeSlot: 'matin-09-12',
+    },
+    pricing: {
+      ruleId: 'camberene-2__yoff',
+      ruleVersion: 1,
+      baseFeeFcfa: 1500,
+      extraParcelFeeFcfa: 300,
+      parcelCount: 2,
+      estimatedTotalFcfa: 1800,
+      currency: 'FCFA',
+      priceStatus: 'estimated',
+      source: 'published_pricing_rule',
+      validatedAt: null,
+      validatedBy: null,
+    },
+    assignedCourierId: null,
+    assignedAt: null,
+    adminNotes: null,
+    cancellationReason: null,
+    cancelledAt: null,
+    cancelledBy: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  };
+}
+
+test('13. Step 03B: Approved active merchant creates delivery with atomic audit log and exact integer FCFA snapshot', async () => {
+  const merchantDb = verifiedEmailCtx('merchant-a', 'alpha@nioko.sn').firestore();
+  const batch = writeBatch(merchantDb);
+  batch.set(doc(merchantDb, 'deliveries', 'del-valid-1'), buildValidDeliveryPayload());
+  batch.set(doc(merchantDb, 'auditLogs', 'log-del-create'), {
+    actorId: 'merchant-a',
+    action: 'DELIVERY_REQUEST_CREATED',
+    targetId: 'del-valid-1',
+    targetType: 'delivery',
+    timestamp: serverTimestamp(),
+    metadata: { ruleId: 'camberene-2__yoff', estimatedTotalFcfa: 1800 },
+  });
+  await assertSucceeds(batch.commit());
+
+  await assertSucceeds(getDoc(doc(merchantDb, 'deliveries', 'del-valid-1')));
+  await assertSucceeds(
+    getDocs(query(collection(merchantDb, 'deliveries'), where('merchantId', '==', 'merchant-a')))
+  );
+  // Active pricing rule readable
+  await assertSucceeds(
+    getDocs(query(collection(merchantDb, 'pricingRules'), where('active', '==', true)))
+  );
+});
+
+test('14. Step 03B: Unauthenticated, rejected, courier, and suspended accounts cannot create deliveries', async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(getDoc(doc(unauthDb, 'pricingRules', 'camberene-2__yoff')));
+  await assertFails(setDoc(doc(unauthDb, 'deliveries', 'del-unauth'), buildValidDeliveryPayload({ deliveryId: 'del-unauth' })));
+
+  const rejectedDb = verifiedEmailCtx('merchant-rejected', 'rejected@nioko.sn').firestore();
+  await assertFails(
+    setDoc(
+      doc(rejectedDb, 'deliveries', 'del-rej'),
+      buildValidDeliveryPayload({ deliveryId: 'del-rej', merchantId: 'merchant-rejected' })
+    )
+  );
+
+  const courierDb = verifiedEmailCtx('courier-approved', 'ibrahima@nioko.sn').firestore();
+  await assertFails(
+    setDoc(
+      doc(courierDb, 'deliveries', 'del-courier'),
+      buildValidDeliveryPayload({ deliveryId: 'del-courier', merchantId: 'courier-approved' })
+    )
+  );
+
+  const suspendedDb = verifiedEmailCtx('suspended-user', 'suspended@nioko.sn').firestore();
+  await assertFails(
+    setDoc(
+      doc(suspendedDb, 'deliveries', 'del-susp'),
+      buildValidDeliveryPayload({ deliveryId: 'del-susp', merchantId: 'suspended-user' })
+    )
+  );
+});
+
+test('15. Step 03B: Merchant B cannot read, list, or cancel Merchant A deliveries', async () => {
+  const merchantADb = verifiedEmailCtx('merchant-a', 'alpha@nioko.sn').firestore();
+  await assertSucceeds(setDoc(doc(merchantADb, 'deliveries', 'del-valid-1'), buildValidDeliveryPayload()));
+
+  const merchantBDb = verifiedEmailCtx('merchant-b', 'beta@nioko.sn').firestore();
+  await assertFails(getDoc(doc(merchantBDb, 'deliveries', 'del-valid-1')));
+  await assertFails(getDocs(collection(merchantBDb, 'deliveries')));
+  await assertFails(
+    updateDoc(doc(merchantBDb, 'deliveries', 'del-valid-1'), {
+      status: 'cancelled',
+      cancellationReason: 'Pirate',
+      cancelledAt: serverTimestamp(),
+      cancelledBy: 'merchant-b',
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('16. Step 03B: Forged prices, floats, validated priceStatus, and uncovered/inactive routes are rejected', async () => {
+  const merchantDb = verifiedEmailCtx('merchant-a', 'alpha@nioko.sn').firestore();
+
+  // Forged lower total
+  await assertFails(
+    setDoc(
+      doc(merchantDb, 'deliveries', 'del-forged'),
+      buildValidDeliveryPayload({
+        deliveryId: 'del-forged',
+        pricing: {
+          ruleId: 'camberene-2__yoff',
+          ruleVersion: 1,
+          baseFeeFcfa: 1500,
+          extraParcelFeeFcfa: 300,
+          parcelCount: 2,
+          estimatedTotalFcfa: 100,
+          currency: 'FCFA',
+          priceStatus: 'estimated',
+          source: 'published_pricing_rule',
+          validatedAt: null,
+          validatedBy: null,
+        },
+      })
+    )
+  );
+
+  // Float amount rejected
+  await assertFails(
+    setDoc(
+      doc(merchantDb, 'deliveries', 'del-float'),
+      buildValidDeliveryPayload({
+        deliveryId: 'del-float',
+        pricing: {
+          ruleId: 'camberene-2__yoff',
+          ruleVersion: 1,
+          baseFeeFcfa: 1500.5,
+          extraParcelFeeFcfa: 300,
+          parcelCount: 2,
+          estimatedTotalFcfa: 1800.5,
+          currency: 'FCFA',
+          priceStatus: 'estimated',
+          source: 'published_pricing_rule',
+          validatedAt: null,
+          validatedBy: null,
+        },
+      })
+    )
+  );
+
+  // Client pretending price is already validated
+  await assertFails(
+    setDoc(
+      doc(merchantDb, 'deliveries', 'del-price-val'),
+      buildValidDeliveryPayload({
+        deliveryId: 'del-price-val',
+        pricing: {
+          ruleId: 'camberene-2__yoff',
+          ruleVersion: 1,
+          baseFeeFcfa: 1500,
+          extraParcelFeeFcfa: 300,
+          parcelCount: 2,
+          estimatedTotalFcfa: 1800,
+          currency: 'FCFA',
+          priceStatus: 'validated',
+          source: 'published_pricing_rule',
+          validatedAt: serverTimestamp(),
+          validatedBy: 'merchant-a',
+        },
+      })
+    )
+  );
+
+  // Inactive route rejected
+  await assertFails(
+    setDoc(
+      doc(merchantDb, 'deliveries', 'del-inactive-route'),
+      buildValidDeliveryPayload({
+        deliveryId: 'del-inactive-route',
+        pickup: {
+          zoneId: 'yoff',
+          address: 'Yoff Villa 2',
+          contactName: 'Awa Diop',
+          contactPhone: '+221771112233',
+          instructions: null,
+        },
+        dropoff: {
+          zoneId: 'parcelles-assainies',
+          recipientName: 'Moussa Sow',
+          recipientPhone: '+221774445566',
+          address: 'Unité 14',
+          instructions: null,
+        },
+        pricing: {
+          ruleId: 'yoff__parcelles-assainies',
+          ruleVersion: 1,
+          baseFeeFcfa: 1500,
+          extraParcelFeeFcfa: 300,
+          parcelCount: 2,
+          estimatedTotalFcfa: 1800,
+          currency: 'FCFA',
+          priceStatus: 'estimated',
+          source: 'published_pricing_rule',
+          validatedAt: null,
+          validatedBy: null,
+        },
+      })
+    )
+  );
+
+  // Uncovered missing route rejected
+  await assertFails(
+    setDoc(
+      doc(merchantDb, 'deliveries', 'del-missing-route'),
+      buildValidDeliveryPayload({
+        deliveryId: 'del-missing-route',
+        pickup: {
+          zoneId: 'parcelles-assainies',
+          address: 'Unité 12',
+          contactName: 'Awa Diop',
+          contactPhone: '+221771112233',
+          instructions: null,
+        },
+        dropoff: {
+          zoneId: 'parcelles-assainies',
+          recipientName: 'Moussa Sow',
+          recipientPhone: '+221774445566',
+          address: 'Unité 14',
+          instructions: null,
+        },
+        pricing: {
+          ruleId: 'parcelles-assainies__parcelles-assainies',
+          ruleVersion: 1,
+          baseFeeFcfa: 1000,
+          extraParcelFeeFcfa: 300,
+          parcelCount: 2,
+          estimatedTotalFcfa: 1300,
+          currency: 'FCFA',
+          priceStatus: 'estimated',
+          source: 'published_pricing_rule',
+          validatedAt: null,
+          validatedBy: null,
+        },
+      })
+    )
+  );
+});
+
+test('17. Step 03B: Merchant cannot touch dispatch/admin/ownership fields or self-complete; pending->cancelled works once', async () => {
+  const merchantDb = verifiedEmailCtx('merchant-a', 'alpha@nioko.sn').firestore();
+  await assertSucceeds(setDoc(doc(merchantDb, 'deliveries', 'del-valid-1'), buildValidDeliveryPayload()));
+
+  // Cannot assign courier
+  await assertFails(
+    updateDoc(doc(merchantDb, 'deliveries', 'del-valid-1'), {
+      assignedCourierId: 'courier-approved',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  // Cannot self-complete
+  await assertFails(
+    updateDoc(doc(merchantDb, 'deliveries', 'del-valid-1'), {
+      status: 'delivered',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  // Cannot edit adminNotes or merchantId or pricing
+  await assertFails(
+    updateDoc(doc(merchantDb, 'deliveries', 'del-valid-1'), {
+      adminNotes: 'Bypass',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    updateDoc(doc(merchantDb, 'deliveries', 'del-valid-1'), {
+      merchantId: 'merchant-b',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  // Cannot delete delivery
+  await assertFails(deleteDoc(doc(merchantDb, 'deliveries', 'del-valid-1')));
+
+  // Valid cancel pending -> cancelled with atomic audit log
+  const cancelBatch = writeBatch(merchantDb);
+  cancelBatch.update(doc(merchantDb, 'deliveries', 'del-valid-1'), {
+    status: 'cancelled',
+    cancellationReason: 'Client a reporté sa commande.',
+    cancelledAt: serverTimestamp(),
+    cancelledBy: 'merchant-a',
+    updatedAt: serverTimestamp(),
+  });
+  cancelBatch.set(doc(merchantDb, 'auditLogs', 'log-del-cancel'), {
+    actorId: 'merchant-a',
+    action: 'DELIVERY_REQUEST_CANCELLED',
+    targetId: 'del-valid-1',
+    targetType: 'delivery',
+    timestamp: serverTimestamp(),
+    metadata: { hasReason: true },
+  });
+  await assertSucceeds(cancelBatch.commit());
+
+  // Cannot reopen cancelled -> pending
+  await assertFails(
+    updateDoc(doc(merchantDb, 'deliveries', 'del-valid-1'), {
+      status: 'pending',
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('18. Step 03B: Only admins can write pricingRules (integers only, no delete); merchants cannot read inactive rules', async () => {
+  const merchantDb = verifiedEmailCtx('merchant-a', 'alpha@nioko.sn').firestore();
+  await assertFails(getDoc(doc(merchantDb, 'pricingRules', 'yoff__parcelles-assainies')));
+  await assertFails(
+    setDoc(doc(merchantDb, 'pricingRules', 'camberene-2__camberene-2'), {
+      ruleId: 'camberene-2__camberene-2',
+      fromZone: 'camberene-2',
+      toZone: 'camberene-2',
+      active: true,
+      baseFeeFcfa: 1000,
+      extraParcelFeeFcfa: 300,
+      currency: 'FCFA',
+      version: 1,
+      label: 'Cambérène 2 → Cambérène 2',
+      estimatedMinutes: 18,
+      updatedAt: serverTimestamp(),
+      updatedBy: 'merchant-a',
+    })
+  );
+
+  const adminDb = adminClaimCtx('admin-claim-uid').firestore();
+  await assertSucceeds(getDoc(doc(adminDb, 'pricingRules', 'yoff__parcelles-assainies')));
+  await assertFails(
+    setDoc(doc(adminDb, 'pricingRules', 'camberene-2__camberene-2'), {
+      ruleId: 'camberene-2__camberene-2',
+      fromZone: 'camberene-2',
+      toZone: 'camberene-2',
+      active: true,
+      baseFeeFcfa: 1000.25,
+      extraParcelFeeFcfa: 300,
+      currency: 'FCFA',
+      version: 1,
+      label: 'Float rejected',
+      estimatedMinutes: 18,
+      updatedAt: serverTimestamp(),
+      updatedBy: 'admin-claim-uid',
+    })
+  );
+  await assertSucceeds(
+    setDoc(doc(adminDb, 'pricingRules', 'camberene-2__camberene-2'), {
+      ruleId: 'camberene-2__camberene-2',
+      fromZone: 'camberene-2',
+      toZone: 'camberene-2',
+      active: true,
+      baseFeeFcfa: 1000,
+      extraParcelFeeFcfa: 300,
+      currency: 'FCFA',
+      version: 1,
+      label: 'Cambérène 2 → Cambérène 2',
+      estimatedMinutes: 18,
+      updatedAt: serverTimestamp(),
+      updatedBy: 'admin-claim-uid',
+    })
+  );
+  await assertFails(deleteDoc(doc(adminDb, 'pricingRules', 'camberene-2__camberene-2')));
 });

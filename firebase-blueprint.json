@@ -197,7 +197,10 @@
         "actorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "action": { "type": "string", "minLength": 2, "maxLength": 64 },
         "targetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "targetType": { "type": "string", "enum": ["user", "merchantProfile", "courierProfile", "roleRequest"] },
+        "targetType": {
+          "type": "string",
+          "enum": ["user", "merchantProfile", "courierProfile", "roleRequest", "delivery", "pricingRule"]
+        },
         "timestamp": { "type": "string", "format": "date-time" },
         "metadata": { "type": "object" }
       },
@@ -211,6 +214,87 @@
         "enabled": { "type": "boolean" }
       },
       "required": ["enabled"]
+    },
+    "PricingRule": {
+      "title": "PricingRule",
+      "description": "Règle tarifaire publiée (montants strictement entiers en FCFA) indexée par fromZone__toZone.",
+      "type": "object",
+      "properties": {
+        "ruleId": { "type": "string", "maxLength": 64 },
+        "fromZone": { "type": "string", "enum": ["camberene-2", "yoff", "parcelles-assainies"] },
+        "toZone": { "type": "string", "enum": ["camberene-2", "yoff", "parcelles-assainies"] },
+        "active": { "type": "boolean" },
+        "baseFeeFcfa": { "type": "integer", "minimum": 1 },
+        "extraParcelFeeFcfa": { "type": "integer", "minimum": 0 },
+        "currency": { "type": "string", "enum": ["FCFA"] },
+        "version": { "type": "integer", "minimum": 1 },
+        "label": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "estimatedMinutes": { "type": "integer", "minimum": 5, "maximum": 180 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "ruleId",
+        "fromZone",
+        "toZone",
+        "active",
+        "baseFeeFcfa",
+        "extraParcelFeeFcfa",
+        "currency",
+        "version",
+        "label",
+        "estimatedMinutes",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "Delivery": {
+      "title": "Delivery",
+      "description": "Demande de livraison de colis créée par un commerçant actif et approuvé, avec snapshot tarifaire vérifié contre /pricingRules.",
+      "type": "object",
+      "properties": {
+        "deliveryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reference": { "type": "string", "minLength": 6, "maxLength": 24 },
+        "merchantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantBusinessName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "cancelled", "assigned", "picked_up", "in_transit", "delivered"]
+        },
+        "pickup": { "type": "object" },
+        "dropoff": { "type": "object" },
+        "parcel": { "type": "object" },
+        "schedule": { "type": "object" },
+        "pricing": { "type": "object" },
+        "assignedCourierId": { "type": "string", "maxLength": 128 },
+        "assignedAt": { "type": "string", "format": "date-time" },
+        "adminNotes": { "type": "string", "maxLength": 500 },
+        "cancellationReason": { "type": "string", "maxLength": 300 },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "cancelledBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "deliveryId",
+        "reference",
+        "merchantId",
+        "merchantBusinessName",
+        "status",
+        "pickup",
+        "dropoff",
+        "parcel",
+        "schedule",
+        "pricing",
+        "assignedCourierId",
+        "assignedAt",
+        "adminNotes",
+        "cancellationReason",
+        "cancelledAt",
+        "cancelledBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -237,6 +321,14 @@
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Journal immuable d'audit (aucune modification ni suppression autorisée)."
+    },
+    "/pricingRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/PricingRule" },
+      "description": "Grille tarifaire publiée (lecture règles actives pour utilisateurs authentifiés, écriture admin uniquement)."
+    },
+    "/deliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/Delivery" },
+      "description": "Demandes de livraison de colis des commerçants approuvés (isolation par merchantId, cohérence tarifaire entière vérifiée)."
     }
   }
 }

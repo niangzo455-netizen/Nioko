@@ -15,7 +15,9 @@ import { MerchantDashboard } from './MerchantDashboard';
 import { MerchantDeliveriesView } from './MerchantDeliveriesView';
 import { MerchantTariffPreview } from './MerchantTariffPreview';
 import { MerchantSettingsView } from './MerchantSettingsView';
+import { MerchantLiveDeliveriesView } from './MerchantLiveDeliveriesView';
 import { useAuth } from '@/src/modules/auth/AuthContext';
+import { isMerchantProfileOperational } from '@/src/modules/onboarding/profileValidation';
 import { PILOT_ZONE_MAP } from '@/src/config/app';
 import type { DeliveryRecord, WorkspaceId } from '@/src/types';
 
@@ -25,19 +27,27 @@ interface MerchantSpaceProps {
 
 const NAV_ITEMS: WorkspaceNavItem[] = [
   { id: 'overview', label: 'Tableau de bord', shortLabel: 'Accueil', icon: LayoutDashboard },
-  { id: 'deliveries', label: 'Livraisons', shortLabel: 'Colis', icon: Package },
+  { id: 'deliveries', label: 'Mes livraisons', shortLabel: 'Colis', icon: Package },
   { id: 'simulator', label: 'Simulateur tarif', shortLabel: 'Tarifs', icon: Calculator },
   { id: 'billing', label: 'Règlements', shortLabel: 'Paiements', icon: Wallet },
   { id: 'profile', label: 'Profil boutique', shortLabel: 'Boutique', icon: Store },
 ];
 
 export function MerchantSpace({ onSwitchWorkspace }: MerchantSpaceProps) {
-  const { merchantProfile } = useAuth();
+  const { firebaseUser, userDoc, merchantProfile, isVerifiedIdentity } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [selectedDelivery, setSelectedDelivery] = useState<DeliveryRecord | null>(null);
 
   const merchant = DEMO_MERCHANTS[0];
   const merchantDeliveries = DEMO_DELIVERIES.filter((d) => d.merchantId === merchant.id);
+
+  const isLiveApprovedMerchant = Boolean(
+    firebaseUser &&
+      isVerifiedIdentity &&
+      userDoc?.role === 'merchant' &&
+      merchantProfile &&
+      isMerchantProfileOperational(userDoc.accountStatus, merchantProfile)
+  );
 
   return (
     <AppShell
@@ -55,7 +65,7 @@ export function MerchantSpace({ onSwitchWorkspace }: MerchantSpaceProps) {
       }}
     >
       <div className="space-y-6">
-        <DemoBanner />
+        {!(activeTab === 'deliveries' && isLiveApprovedMerchant) ? <DemoBanner /> : null}
 
         {activeTab === 'overview' ? (
           <MerchantDashboard
@@ -68,10 +78,17 @@ export function MerchantSpace({ onSwitchWorkspace }: MerchantSpaceProps) {
         ) : null}
 
         {activeTab === 'deliveries' ? (
-          <MerchantDeliveriesView
-            deliveries={merchantDeliveries}
-            onSelectDelivery={setSelectedDelivery}
-          />
+          isLiveApprovedMerchant && firebaseUser && merchantProfile ? (
+            <MerchantLiveDeliveriesView
+              merchantUid={firebaseUser.uid}
+              merchantProfile={merchantProfile}
+            />
+          ) : (
+            <MerchantDeliveriesView
+              deliveries={merchantDeliveries}
+              onSelectDelivery={setSelectedDelivery}
+            />
+          )
         ) : null}
 
         {activeTab === 'simulator' ? <MerchantTariffPreview /> : null}

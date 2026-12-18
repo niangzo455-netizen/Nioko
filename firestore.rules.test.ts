@@ -57,4 +57,12 @@ test('rules block privilege escalation, self-approval, email spoofing, and log t
   // Strict server timestamps
   assert.match(rules, /incoming\(\)\.createdAt\s*==\s*request\.time/);
   assert.match(rules, /incoming\(\)\.updatedAt\s*==\s*request\.time/);
+
+  // Step 03B: Deliveries & published pricing rules
+  assert.match(rules, /function isApprovedMerchant\(\)/);
+  assert.match(rules, /function matchesPublishedPricingRule\(data\)/);
+  assert.match(rules, /match \/pricingRules\/\{ruleId\}[\s\S]*allow delete: if false;/);
+  assert.match(rules, /match \/deliveries\/\{deliveryId\}[\s\S]*allow delete: if false;/);
+  assert.match(rules, /incoming\(\)\.pricing\.priceStatus\s*==\s*'estimated'/);
+  assert.match(rules, /incoming\(\)\.assignedCourierId\s*==\s*null/);
 });

@@ -22,7 +22,9 @@ export type AuditTargetType =
   | 'user'
   | 'merchantProfile'
   | 'courierProfile'
-  | 'roleRequest';
+  | 'roleRequest'
+  | 'delivery'
+  | 'pricingRule';
 
 export interface UserDocument {
   uid: string;
