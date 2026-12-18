@@ -1,0 +1,6 @@
+{
+  "name": "NIOKO — Livraison urbaine à Dakar",
+  "description": "Plateforme professionnelle de livraison urbaine de colis à moto destinée aux commerçants, conducteurs et administrateurs à Dakar (Cambérène 2, Yoff, Parcelles Assainies).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
