@@ -10,7 +10,7 @@ interface AuthPreviewProps {
 }
 
 /**
- * Aperçu du module d'authentification (Firebase Authentication à connecter à l'étape 02).
+ * Aperçu du module d'authentification Firebase Authentication / Cloud Firestore.
  * Sécurité : aucun rôle administrateur n'est sélectionnable ou attribuable par l'utilisateur.
  */
 export function AuthPreview({ onEnterWorkspace }: AuthPreviewProps) {
@@ -25,8 +25,10 @@ export function AuthPreview({ onEnterWorkspace }: AuthPreviewProps) {
           </h3>
           <p className="text-xs text-[#5C6866] mt-0.5">
             {readiness.configured
-              ? 'Configuration Firebase client détectée.'
-              : 'Firebase Auth prêt pour connexion à l’étape 02 (aucune clé stockée dans le frontend).'}
+              ? readiness.emulators
+                ? 'Firebase Emulator Suite actif (Auth + Firestore locaux).'
+                : 'Firebase Authentication et Cloud Firestore connectés.'
+              : 'Firebase Auth en attente de configuration.'}
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#123C35] whitespace-nowrap">

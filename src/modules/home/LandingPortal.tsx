@@ -124,9 +124,9 @@ export function LandingPortal({ onSelectWorkspace }: LandingPortalProps) {
             <Button
               variant="primary"
               size="sm"
-              onClick={() => onSelectWorkspace('merchant')}
+              onClick={() => onSelectWorkspace('auth')}
             >
-              <span>Ouvrir la démo</span>
+              <span>Se connecter</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           </div>

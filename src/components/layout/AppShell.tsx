@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, LogOut, type LucideIcon } from 'lucide-react';
 import { NiokoLogo } from '../ui/NiokoLogo';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
+import { useAuth } from '@/src/modules/auth/AuthContext';
 import type { WorkspaceId } from '@/src/types';
 
 export interface WorkspaceNavItem {
@@ -44,7 +45,14 @@ export function AppShell({
   sidebarFooter,
   topBarAction,
 }: AppShellProps) {
+  const { signOut } = useAuth();
   const mobileItems = navItems.slice(0, 4);
+
+  const handleSignOut = () => {
+    void signOut().then(() => {
+      onSwitchWorkspace('home');
+    });
+  };
 
   return (
     <div className="min-h-screen bg-[#F5F4EF] text-[#222B2A] flex flex-col lg:flex-row">
@@ -117,6 +125,14 @@ export function AppShell({
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="w-full min-h-[38px] rounded-[10px] border border-white/15 text-xs font-medium text-[#E3EFEC] hover:bg-white/10 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Déconnexion</span>
+          </button>
         </div>
       </aside>
 
@@ -148,6 +164,15 @@ export function AppShell({
               <PWAInstallButton compact />
             </div>
             {topBarAction}
+            <button
+              type="button"
+              onClick={handleSignOut}
+              aria-label="Déconnexion"
+              title="Déconnexion"
+              className="lg:hidden min-h-[38px] min-w-[38px] rounded-[10px] border border-[#E2E0D8] bg-white text-[#123C35] hover:border-[#123C35]/40 transition-colors flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+            </button>
             <button
               type="button"
               onClick={() => onSwitchWorkspace('home')}

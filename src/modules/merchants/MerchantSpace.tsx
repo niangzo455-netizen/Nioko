@@ -15,6 +15,8 @@ import { MerchantDashboard } from './MerchantDashboard';
 import { MerchantDeliveriesView } from './MerchantDeliveriesView';
 import { MerchantTariffPreview } from './MerchantTariffPreview';
 import { MerchantSettingsView } from './MerchantSettingsView';
+import { useAuth } from '@/src/modules/auth/AuthContext';
+import { PILOT_ZONE_MAP } from '@/src/config/app';
 import type { DeliveryRecord, WorkspaceId } from '@/src/types';
 
 interface MerchantSpaceProps {
@@ -30,6 +32,7 @@ const NAV_ITEMS: WorkspaceNavItem[] = [
 ];
 
 export function MerchantSpace({ onSwitchWorkspace }: MerchantSpaceProps) {
+  const { merchantProfile } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [selectedDelivery, setSelectedDelivery] = useState<DeliveryRecord | null>(null);
 
@@ -45,8 +48,10 @@ export function MerchantSpace({ onSwitchWorkspace }: MerchantSpaceProps) {
       onSelectTab={setActiveTab}
       onSwitchWorkspace={onSwitchWorkspace}
       userSummary={{
-        name: merchant.businessName,
-        subtitle: 'Commerçant démo · Cambérène 2',
+        name: merchantProfile?.businessName ?? merchant.businessName,
+        subtitle: merchantProfile
+          ? `Commerçant · ${PILOT_ZONE_MAP[merchantProfile.zone]?.name ?? merchantProfile.zone}`
+          : 'Commerçant démo · Cambérène 2',
       }}
     >
       <div className="space-y-6">

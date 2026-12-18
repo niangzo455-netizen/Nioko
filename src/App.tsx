@@ -6,10 +6,14 @@ import { MerchantSpace } from './modules/merchants/MerchantSpace';
 import { CourierSpace } from './modules/couriers/CourierSpace';
 import { AdminSpace } from './modules/admin/AdminSpace';
 import { DesignSystemView } from './modules/design-system/DesignSystemView';
+import { AuthProvider } from './modules/auth/AuthContext';
+import { AuthFlow } from './modules/auth/AuthFlow';
+import { ProtectedRoute } from './modules/auth/ProtectedRoute';
 import type { WorkspaceId } from './types';
 
 const VALID_WORKSPACES: WorkspaceId[] = [
   'home',
+  'auth',
   'merchant',
   'courier',
   'admin',
@@ -42,22 +46,42 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <OfflineIndicator />
-      {workspace === 'home' ? (
-        <LandingPortal onSelectWorkspace={handleSelectWorkspace} />
-      ) : null}
-      {workspace === 'merchant' ? (
-        <MerchantSpace onSwitchWorkspace={handleSelectWorkspace} />
-      ) : null}
-      {workspace === 'courier' ? (
-        <CourierSpace onSwitchWorkspace={handleSelectWorkspace} />
-      ) : null}
-      {workspace === 'admin' ? (
-        <AdminSpace onSwitchWorkspace={handleSelectWorkspace} />
-      ) : null}
-      {workspace === 'design-system' ? (
-        <DesignSystemView onSelectWorkspace={handleSelectWorkspace} />
-      ) : null}
+      <AuthProvider>
+        <OfflineIndicator />
+        {workspace === 'home' ? (
+          <LandingPortal onSelectWorkspace={handleSelectWorkspace} />
+        ) : null}
+        {workspace === 'auth' ? (
+          <AuthFlow onSelectWorkspace={handleSelectWorkspace} />
+        ) : null}
+        {workspace === 'merchant' ? (
+          <ProtectedRoute
+            requiredRole="merchant"
+            onSelectWorkspace={handleSelectWorkspace}
+          >
+            <MerchantSpace onSwitchWorkspace={handleSelectWorkspace} />
+          </ProtectedRoute>
+        ) : null}
+        {workspace === 'courier' ? (
+          <ProtectedRoute
+            requiredRole="courier"
+            onSelectWorkspace={handleSelectWorkspace}
+          >
+            <CourierSpace onSwitchWorkspace={handleSelectWorkspace} />
+          </ProtectedRoute>
+        ) : null}
+        {workspace === 'admin' ? (
+          <ProtectedRoute
+            requiredRole="admin"
+            onSelectWorkspace={handleSelectWorkspace}
+          >
+            <AdminSpace onSwitchWorkspace={handleSelectWorkspace} />
+          </ProtectedRoute>
+        ) : null}
+        {workspace === 'design-system' ? (
+          <DesignSystemView onSelectWorkspace={handleSelectWorkspace} />
+        ) : null}
+      </AuthProvider>
     </ErrorBoundary>
   );
 }

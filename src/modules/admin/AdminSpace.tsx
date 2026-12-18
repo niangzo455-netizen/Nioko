@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   BarChart3,
   Bike,
+  ClipboardCheck,
   LayoutGrid,
   Navigation,
   Store,
@@ -28,6 +29,7 @@ import { formatFcfa } from '@/src/utils/formatters';
 import { AdminMerchantsView } from './AdminMerchantsView';
 import { AdminCouriersView } from './AdminCouriersView';
 import { AdminPricingView } from './AdminPricingView';
+import { AdminValidationsView } from './AdminValidationsView';
 import type { DeliveryRecord, WorkspaceId } from '@/src/types';
 
 interface AdminSpaceProps {
@@ -36,6 +38,7 @@ interface AdminSpaceProps {
 
 const NAV_ITEMS: WorkspaceNavItem[] = [
   { id: 'overview', label: 'Vue générale', shortLabel: 'Aperçu', icon: LayoutGrid },
+  { id: 'validations', label: 'Validations', shortLabel: 'Revues', icon: ClipboardCheck },
   { id: 'dispatch', label: 'Dispatch', shortLabel: 'Dispatch', icon: Navigation },
   { id: 'merchants', label: 'Commerçants', shortLabel: 'Boutiques', icon: Store },
   { id: 'couriers', label: 'Conducteurs', shortLabel: 'Flotte', icon: Bike },
@@ -65,7 +68,9 @@ export function AdminSpace({ onSwitchWorkspace }: AdminSpaceProps) {
       }}
     >
       <div className="space-y-6">
-        <DemoBanner />
+        {activeTab !== 'validations' ? <DemoBanner /> : null}
+
+        {activeTab === 'validations' ? <AdminValidationsView /> : null}
 
         {activeTab === 'overview' ? (
           <div className="space-y-6">

@@ -1,0 +1,679 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() && request.auth.token.get('email_verified', false) == true;
+    }
+
+    function hasVerifiedPhone() {
+      return isSignedIn()
+        && ('phone_number' in request.auth.token)
+        && request.auth.token.phone_number is string
+        && request.auth.token.phone_number.size() >= 8
+        && request.auth.token.phone_number.size() <= 20;
+    }
+
+    function isVerifiedIdentity() {
+      return hasVerifiedEmail() || hasVerifiedPhone();
+    }
+
+    function userDocExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isNotSuspended() {
+      return isSignedIn()
+        && userDocExists(request.auth.uid)
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus != 'suspended';
+    }
+
+    function isActiveAccount() {
+      return isSignedIn()
+        && userDocExists(request.auth.uid)
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.get('admin', false) == true ||
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true)
+      );
+    }
+
+    function isValidPhoneOrNull(value) {
+      return value == null || (
+        value is string
+        && value.size() >= 8
+        && value.size() <= 20
+        && value.matches('^\\+[1-9][0-9]{6,14}$')
+      );
+    }
+
+    function isValidEmailOrNull(value) {
+      return value == null || (
+        value is string
+        && value.size() >= 5
+        && value.size() <= 160
+        && value.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+      );
+    }
+
+    function isValidOptionalString(value, maxLen) {
+      return value == null || (value is string && value.size() <= maxLen);
+    }
+
+    function isValidRejectionReasonForStatus(status, reason) {
+      return status == 'rejected'
+        ? (reason is string && reason.size() >= 4 && reason.size() <= 300)
+        : (reason == null || (reason is string && reason.size() <= 300));
+    }
+
+    function isValidPilotZone(zone) {
+      return zone in ['camberene-2', 'yoff', 'parcelles-assainies'];
+    }
+
+    function isValidRoleValue(role) {
+      return role == null || role in ['merchant', 'courier', 'admin'];
+    }
+
+    function isValidRequestedRole(role) {
+      return role == null || role in ['merchant', 'courier'];
+    }
+
+    function isValidAccountStatus(status) {
+      return status in ['pending', 'active', 'suspended'];
+    }
+
+    function isValidProfileStatus(status) {
+      return status in ['incomplete', 'pending', 'approved', 'rejected', 'suspended'];
+    }
+
+    function isValidMerchantCategory(category) {
+      return category in [
+        'Vêtements et accessoires',
+        'Chaussures',
+        'Cosmétiques et beauté',
+        'Alimentation',
+        'Électronique',
+        'Cadeaux et décoration',
+        'Autres'
+      ];
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+
+    function isValidUserDoc(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'phoneNumber',
+          'emailVerified',
+          'phoneVerified',
+          'role',
+          'requestedRole',
+          'accountStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'phoneNumber',
+          'emailVerified',
+          'phoneVerified',
+          'role',
+          'requestedRole',
+          'accountStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && isValidEmailOrNull(data.email)
+        && isValidPhoneOrNull(data.phoneNumber)
+        && data.emailVerified is bool
+        && data.phoneVerified is bool
+        && isValidRoleValue(data.role)
+        && isValidRequestedRole(data.requestedRole)
+        && isValidAccountStatus(data.accountStatus)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMerchantProfile(data) {
+      return data.keys().hasAll([
+          'userId',
+          'businessName',
+          'ownerFullName',
+          'businessPhone',
+          'businessEmail',
+          'businessCategory',
+          'zone',
+          'address',
+          'description',
+          'logoUrl',
+          'verificationStatus',
+          'rejectionReason',
+          'reviewedAt',
+          'reviewedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'businessName',
+          'ownerFullName',
+          'businessPhone',
+          'businessEmail',
+          'businessCategory',
+          'zone',
+          'address',
+          'description',
+          'logoUrl',
+          'verificationStatus',
+          'rejectionReason',
+          'reviewedAt',
+          'reviewedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.businessName is string
+        && data.businessName.size() >= 2
+        && data.businessName.size() <= 100
+        && data.ownerFullName is string
+        && data.ownerFullName.size() <= 100
+        && data.businessPhone is string
+        && data.businessPhone.size() >= 8
+        && data.businessPhone.size() <= 20
+        && data.businessPhone.matches('^\\+[1-9][0-9]{6,14}$')
+        && isValidEmailOrNull(data.businessEmail)
+        && isValidMerchantCategory(data.businessCategory)
+        && isValidPilotZone(data.zone)
+        && data.address is string
+        && data.address.size() <= 200
+        && isValidOptionalString(data.description, 500)
+        && isValidOptionalString(data.logoUrl, 500)
+        && isValidProfileStatus(data.verificationStatus)
+        && isValidOptionalString(data.rejectionReason, 300)
+        && (data.reviewedAt == null || data.reviewedAt is timestamp)
+        && (data.reviewedBy == null || isValidId(data.reviewedBy))
+        && (data.verificationStatus != 'pending' || (data.ownerFullName.size() >= 2 && data.address.size() >= 4))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServiceZonesList(zones) {
+      return zones is list
+        && zones.size() <= 3
+        && (zones.size() == 0 || (zones[0] is string && zones.hasOnly(['camberene-2', 'yoff', 'parcelles-assainies'])));
+    }
+
+    function isValidCourierProfile(data) {
+      return data.keys().hasAll([
+          'userId',
+          'fullName',
+          'phoneNumber',
+          'email',
+          'residenceZone',
+          'residenceAddress',
+          'vehicleType',
+          'vehicleBrandModel',
+          'vehicleRegistration',
+          'vehicleYear',
+          'verificationNotes',
+          'verificationStatus',
+          'rejectionReason',
+          'availabilityStatus',
+          'serviceZones',
+          'reviewedAt',
+          'reviewedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'fullName',
+          'phoneNumber',
+          'email',
+          'residenceZone',
+          'residenceAddress',
+          'vehicleType',
+          'vehicleBrandModel',
+          'vehicleRegistration',
+          'vehicleYear',
+          'verificationNotes',
+          'verificationStatus',
+          'rejectionReason',
+          'availabilityStatus',
+          'serviceZones',
+          'reviewedAt',
+          'reviewedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 100
+        && data.phoneNumber is string
+        && data.phoneNumber.size() >= 8
+        && data.phoneNumber.size() <= 20
+        && data.phoneNumber.matches('^\\+[1-9][0-9]{6,14}$')
+        && isValidEmailOrNull(data.email)
+        && isValidPilotZone(data.residenceZone)
+        && isValidOptionalString(data.residenceAddress, 200)
+        && data.vehicleType == 'moto'
+        && data.vehicleBrandModel is string
+        && data.vehicleBrandModel.size() <= 80
+        && (data.vehicleRegistration == null || (data.vehicleRegistration is string && data.vehicleRegistration.size() >= 4 && data.vehicleRegistration.size() <= 24))
+        && (data.vehicleYear == null || (data.vehicleYear is int && data.vehicleYear >= 2000 && data.vehicleYear <= 2030))
+        && isValidOptionalString(data.verificationNotes, 500)
+        && isValidProfileStatus(data.verificationStatus)
+        && isValidOptionalString(data.rejectionReason, 300)
+        && data.availabilityStatus in ['offline', 'online']
+        && isValidServiceZonesList(data.serviceZones)
+        && (data.reviewedAt == null || data.reviewedAt is timestamp)
+        && (data.reviewedBy == null || isValidId(data.reviewedBy))
+        && (data.verificationStatus != 'pending' || (data.vehicleBrandModel.size() >= 2 && data.serviceZones.size() >= 1))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleRequest(data) {
+      return data.keys().hasAll([
+          'userId',
+          'requestedRole',
+          'status',
+          'rejectionReason',
+          'submittedAt',
+          'reviewedAt',
+          'reviewedBy'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'requestedRole',
+          'status',
+          'rejectionReason',
+          'submittedAt',
+          'reviewedAt',
+          'reviewedBy'
+        ])
+        && isValidId(data.userId)
+        && data.requestedRole in ['merchant', 'courier']
+        && data.status in ['pending', 'approved', 'rejected']
+        && isValidOptionalString(data.rejectionReason, 300)
+        && data.submittedAt is timestamp
+        && (data.reviewedAt == null || data.reviewedAt is timestamp)
+        && (data.reviewedBy == null || isValidId(data.reviewedBy));
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'actorId',
+          'action',
+          'targetId',
+          'targetType',
+          'timestamp',
+          'metadata'
+        ])
+        && data.keys().hasOnly([
+          'actorId',
+          'action',
+          'targetId',
+          'targetType',
+          'timestamp',
+          'metadata'
+        ])
+        && isValidId(data.actorId)
+        && data.action is string
+        && data.action.size() >= 2
+        && data.action.size() <= 64
+        && isValidId(data.targetId)
+        && data.targetType in ['user', 'merchantProfile', 'courierProfile', 'roleRequest']
+        && data.timestamp is timestamp
+        && data.metadata is map
+        && data.metadata.keys().size() <= 10;
+    }
+
+    // ---------- Collection Rules ----------
+
+    // Trusted server-managed admin registry (never writable from client SDK)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Private user documents (PII isolated to owner or admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserDoc(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().role == null
+        && incoming().accountStatus == 'pending'
+        && (incoming().email == null || incoming().email == request.auth.token.get('email', null))
+        && (incoming().phoneNumber == null || (hasVerifiedPhone() && incoming().phoneNumber == request.auth.token.phone_number))
+        && incoming().emailVerified == (request.auth.token.get('email_verified', false) == true)
+        && incoming().phoneVerified == hasVerifiedPhone()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserDoc(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin manages non-admin roles and account status (admin privilege is server-only)
+          (isAdmin()
+            && (incoming().role == null || incoming().role in ['merchant', 'courier'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role',
+              'accountStatus',
+              'updatedAt'
+            ])) ||
+          // Tier 2: Owner updates safe contact fields bound strictly to their Auth token
+          (isOwner(userId)
+            && existing().accountStatus != 'suspended'
+            && incoming().role == existing().role
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().requestedRole == existing().requestedRole
+            && (incoming().email == existing().email || incoming().email == request.auth.token.get('email', null))
+            && (incoming().phoneNumber == existing().phoneNumber || (hasVerifiedPhone() && incoming().phoneNumber == request.auth.token.phone_number))
+            && (incoming().email == existing().email
+              ? incoming().emailVerified == (existing().emailVerified || request.auth.token.get('email_verified', false) == true)
+              : incoming().emailVerified == (request.auth.token.get('email_verified', false) == true))
+            && (incoming().phoneNumber == existing().phoneNumber
+              ? incoming().phoneVerified == (existing().phoneVerified || hasVerifiedPhone())
+              : incoming().phoneVerified == hasVerifiedPhone())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'email',
+              'phoneNumber',
+              'emailVerified',
+              'phoneVerified',
+              'updatedAt'
+            ])) ||
+          // Tier 2b: Owner can submit initial requestedRole exactly once while pending
+          (isOwner(userId)
+            && existing().accountStatus == 'pending'
+            && existing().requestedRole == null
+            && incoming().requestedRole in ['merchant', 'courier']
+            && incoming().role == existing().role
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'requestedRole',
+              'updatedAt'
+            ]))
+        );
+
+      allow delete: if false;
+    }
+
+    // Merchant private profiles (strictly owner or admin; approval/rejection/suspension admin-only)
+    match /merchantProfiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isVerifiedIdentity()
+        && isNotSuspended()
+        && isValidMerchantProfile(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().verificationStatus in ['incomplete', 'pending']
+        && incoming().rejectionReason == null
+        && incoming().reviewedAt == null
+        && incoming().reviewedBy == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidMerchantProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Admin: approve, reject (with reason), or suspend
+          (isAdmin()
+            && incoming().verificationStatus in ['approved', 'rejected', 'suspended']
+            && isValidRejectionReasonForStatus(incoming().verificationStatus, incoming().rejectionReason)
+            && incoming().reviewedAt == request.time
+            && incoming().reviewedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'verificationStatus',
+              'rejectionReason',
+              'reviewedAt',
+              'reviewedBy',
+              'updatedAt'
+            ])) ||
+          // Owner: edit business details; can only transition incomplete/rejected -> pending (or keep same status)
+          (isOwner(userId)
+            && isVerifiedIdentity()
+            && isNotSuspended()
+            && existing().verificationStatus != 'suspended'
+            && incoming().reviewedAt == existing().reviewedAt
+            && incoming().reviewedBy == existing().reviewedBy
+            && (
+              (incoming().verificationStatus == existing().verificationStatus
+                && incoming().rejectionReason == existing().rejectionReason) ||
+              (existing().verificationStatus in ['incomplete', 'rejected']
+                && incoming().verificationStatus in ['incomplete', 'pending']
+                && incoming().rejectionReason == null)
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'businessName',
+              'ownerFullName',
+              'businessPhone',
+              'businessEmail',
+              'businessCategory',
+              'zone',
+              'address',
+              'description',
+              'logoUrl',
+              'verificationStatus',
+              'rejectionReason',
+              'updatedAt'
+            ]))
+        );
+
+      allow delete: if false;
+    }
+
+    // Courier profiles (approval/rejection/suspension admin-only; online strictly requires approved + active + verified identity)
+    match /courierProfiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isVerifiedIdentity()
+        && isNotSuspended()
+        && isValidCourierProfile(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().verificationStatus in ['incomplete', 'pending']
+        && incoming().rejectionReason == null
+        && incoming().availabilityStatus == 'offline'
+        && incoming().reviewedAt == null
+        && incoming().reviewedBy == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidCourierProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Admin: approve, reject (with reason), or suspend (forces offline when not approved)
+          (isAdmin()
+            && incoming().verificationStatus in ['approved', 'rejected', 'suspended']
+            && isValidRejectionReasonForStatus(incoming().verificationStatus, incoming().rejectionReason)
+            && (incoming().availabilityStatus != 'online' || incoming().verificationStatus == 'approved')
+            && incoming().reviewedAt == request.time
+            && incoming().reviewedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'verificationStatus',
+              'rejectionReason',
+              'availabilityStatus',
+              'serviceZones',
+              'reviewedAt',
+              'reviewedBy',
+              'updatedAt'
+            ])) ||
+          // Owner: edit profile details and resubmit incomplete/rejected -> pending (cannot self-approve or touch availability)
+          (isOwner(userId)
+            && isVerifiedIdentity()
+            && isNotSuspended()
+            && existing().verificationStatus != 'suspended'
+            && incoming().availabilityStatus == existing().availabilityStatus
+            && incoming().reviewedAt == existing().reviewedAt
+            && incoming().reviewedBy == existing().reviewedBy
+            && (
+              (incoming().verificationStatus == existing().verificationStatus
+                && incoming().rejectionReason == existing().rejectionReason) ||
+              (existing().verificationStatus in ['incomplete', 'rejected']
+                && incoming().verificationStatus in ['incomplete', 'pending']
+                && incoming().rejectionReason == null)
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName',
+              'phoneNumber',
+              'email',
+              'residenceZone',
+              'residenceAddress',
+              'vehicleType',
+              'vehicleBrandModel',
+              'vehicleRegistration',
+              'vehicleYear',
+              'verificationNotes',
+              'serviceZones',
+              'verificationStatus',
+              'rejectionReason',
+              'updatedAt'
+            ])) ||
+          // Owner: toggle availability offline/online strictly when active + approved + verified identity
+          (isOwner(userId)
+            && isVerifiedIdentity()
+            && isActiveAccount()
+            && existing().verificationStatus == 'approved'
+            && incoming().verificationStatus == existing().verificationStatus
+            && incoming().availabilityStatus in ['offline', 'online']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'availabilityStatus',
+              'updatedAt'
+            ]))
+        );
+
+      allow delete: if false;
+    }
+
+    // Role upgrade/onboarding requests
+    match /roleRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(requestId)
+        && isVerifiedIdentity()
+        && isNotSuspended()
+        && isValidRoleRequest(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().rejectionReason == null
+        && incoming().reviewedAt == null
+        && incoming().reviewedBy == null
+        && incoming().submittedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidRoleRequest(incoming())
+        && incoming().userId == existing().userId
+        && incoming().requestedRole == existing().requestedRole
+        && incoming().submittedAt == existing().submittedAt
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && isValidRejectionReasonForStatus(incoming().status, incoming().rejectionReason)
+        && incoming().reviewedBy == request.auth.uid
+        && incoming().reviewedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'rejectionReason',
+          'reviewedAt',
+          'reviewedBy'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // Immutable security audit logs
+    match /auditLogs/{logId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().actorId == request.auth.uid
+        && incoming().timestamp == request.time
+        && (
+          isAdmin() ||
+          (incoming().targetId == request.auth.uid
+            && incoming().action in [
+              'USER_REGISTERED',
+              'MERCHANT_PROFILE_CREATED',
+              'MERCHANT_PROFILE_UPDATED',
+              'MERCHANT_PROFILE_RESUBMITTED',
+              'COURIER_PROFILE_CREATED',
+              'COURIER_PROFILE_UPDATED',
+              'COURIER_PROFILE_RESUBMITTED',
+              'ROLE_REQUEST_SUBMITTED',
+              'PROVIDER_LINKED'
+            ])
+        );
+
+      allow update, delete: if false;
+    }
+  }
+}

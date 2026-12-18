@@ -1,0 +1,242 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Compte utilisateur NIOKO et état d'autorisation (rôle effectif séparé du rôle demandé).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Identifiant Firebase Auth",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nom affiché",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "description": "Adresse e-mail liée au compte (nullable)",
+          "maxLength": 160
+        },
+        "phoneNumber": {
+          "type": "string",
+          "description": "Numéro de téléphone E.164 (ex. +221771234567)",
+          "maxLength": 20,
+          "pattern": "^\\+[1-9][0-9]{6,14}$"
+        },
+        "emailVerified": { "type": "boolean" },
+        "phoneVerified": { "type": "boolean" },
+        "role": {
+          "type": "string",
+          "description": "Rôle effectif attribué exclusivement côté admin/serveur (null tant que non validé)",
+          "enum": ["merchant", "courier", "admin", null]
+        },
+        "requestedRole": {
+          "type": "string",
+          "description": "Rôle demandé à l'inscription (merchant ou courier uniquement)",
+          "enum": ["merchant", "courier", null]
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["pending", "active", "suspended"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "phoneNumber",
+        "emailVerified",
+        "phoneVerified",
+        "role",
+        "requestedRole",
+        "accountStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MerchantProfile": {
+      "title": "MerchantProfile",
+      "description": "Profil privé d'une boutique partenaire NIOKO avec cycle de validation administrative.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "ownerFullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "businessPhone": { "type": "string", "maxLength": 20, "pattern": "^\\+[1-9][0-9]{6,14}$" },
+        "businessEmail": { "type": "string", "maxLength": 160 },
+        "businessCategory": {
+          "type": "string",
+          "enum": [
+            "Vêtements et accessoires",
+            "Chaussures",
+            "Cosmétiques et beauté",
+            "Alimentation",
+            "Électronique",
+            "Cadeaux et décoration",
+            "Autres"
+          ]
+        },
+        "zone": { "type": "string", "enum": ["camberene-2", "yoff", "parcelles-assainies"] },
+        "address": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 500 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["incomplete", "pending", "approved", "rejected", "suspended"]
+        },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "businessName",
+        "ownerFullName",
+        "businessPhone",
+        "businessEmail",
+        "businessCategory",
+        "zone",
+        "address",
+        "description",
+        "logoUrl",
+        "verificationStatus",
+        "rejectionReason",
+        "reviewedAt",
+        "reviewedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CourierProfile": {
+      "title": "CourierProfile",
+      "description": "Profil d'un conducteur moto de livraison de colis avec validation administrative et disponibilité séparée.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phoneNumber": { "type": "string", "maxLength": 20, "pattern": "^\\+[1-9][0-9]{6,14}$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "residenceZone": { "type": "string", "enum": ["camberene-2", "yoff", "parcelles-assainies"] },
+        "residenceAddress": { "type": "string", "maxLength": 200 },
+        "vehicleType": { "type": "string", "enum": ["moto"] },
+        "vehicleBrandModel": { "type": "string", "maxLength": 80 },
+        "vehicleRegistration": { "type": "string", "maxLength": 24 },
+        "vehicleYear": { "type": "integer", "minimum": 2000, "maximum": 2030 },
+        "verificationNotes": { "type": "string", "maxLength": 500 },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["incomplete", "pending", "approved", "rejected", "suspended"]
+        },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "availabilityStatus": { "type": "string", "enum": ["offline", "online"] },
+        "serviceZones": { "type": "array", "description": "Zones pilotes desservies (max 3)" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "fullName",
+        "phoneNumber",
+        "email",
+        "residenceZone",
+        "residenceAddress",
+        "vehicleType",
+        "vehicleBrandModel",
+        "vehicleRegistration",
+        "vehicleYear",
+        "verificationNotes",
+        "verificationStatus",
+        "rejectionReason",
+        "availabilityStatus",
+        "serviceZones",
+        "reviewedAt",
+        "reviewedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoleRequest": {
+      "title": "RoleRequest",
+      "description": "Demande d'activation d'un rôle commerçant ou conducteur soumise à revue administrative.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestedRole": { "type": "string", "enum": ["merchant", "courier"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "userId",
+        "requestedRole",
+        "status",
+        "rejectionReason",
+        "submittedAt",
+        "reviewedAt",
+        "reviewedBy"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Journal immuable d'audit de sécurité et des décisions administratives.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["user", "merchantProfile", "courierProfile", "roleRequest"] },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "metadata": { "type": "object" }
+      },
+      "required": ["actorId", "action", "targetId", "targetType", "timestamp", "metadata"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Document serveur/console marquant un administrateur autorisé.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" }
+      },
+      "required": ["enabled"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Profils utilisateurs privés (PII restreinte au propriétaire ou à l'administrateur)."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Registre des administrateurs géré exclusivement côté serveur / console Firebase."
+    },
+    "/merchantProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/MerchantProfile" },
+      "description": "Profils commerciaux privés avec statuts incomplete/pending/approved/rejected/suspended."
+    },
+    "/courierProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/CourierProfile" },
+      "description": "Profils conducteurs moto avec validation admin et disponibilité offline/online séparée."
+    },
+    "/roleRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/RoleRequest" },
+      "description": "Demandes de rôle merchant/courier soumises à validation administrative."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Journal immuable d'audit (aucune modification ni suppression autorisée)."
+    }
+  }
+}

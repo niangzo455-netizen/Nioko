@@ -5,6 +5,9 @@ import { DemoBanner } from '@/src/components/layout/DemoBanner';
 import { DEMO_COURIERS, DEMO_DELIVERIES, DEMO_SETTLEMENTS } from '@/src/data/demoData';
 import { DeliveryDetailSheet } from '@/src/modules/deliveries/DeliveryDetailSheet';
 import { PaymentsOverview } from '@/src/modules/payments/PaymentsOverview';
+import { useAuth } from '@/src/modules/auth/AuthContext';
+import { canCourierGoOnline } from '@/src/modules/onboarding/profileValidation';
+import { setCourierAvailability } from '@/src/services/firebase/userService';
 import { CourierMissionsView } from './CourierMissionsView';
 import { CourierMapView } from './CourierMapView';
 import { CourierProfileView } from './CourierProfileView';
@@ -22,11 +25,41 @@ const NAV_ITEMS: WorkspaceNavItem[] = [
 ];
 
 export function CourierSpace({ onSwitchWorkspace }: CourierSpaceProps) {
+  const { firebaseUser, userDoc, courierProfile, isVerifiedIdentity, refreshSession } = useAuth();
   const [activeTab, setActiveTab] = useState('missions');
   const [onlinePreview, setOnlinePreview] = useState(true);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   const [selectedDelivery, setSelectedDelivery] = useState<DeliveryRecord | null>(null);
 
-  const courier = DEMO_COURIERS[0];
+  const demoCourier = DEMO_COURIERS[0];
+  const isLiveCourier = Boolean(courierProfile && firebaseUser);
+  const isOnline = isLiveCourier
+    ? courierProfile?.availabilityStatus === 'online'
+    : onlinePreview;
+
+  const handleToggleOnline = () => {
+    setAvailabilityError(null);
+    if (isLiveCourier && firebaseUser && courierProfile) {
+      const allowed = canCourierGoOnline({
+        accountStatus: userDoc?.accountStatus,
+        verificationStatus: courierProfile.verificationStatus,
+        isVerifiedIdentity,
+      });
+      if (!allowed && !isOnline) {
+        setAvailabilityError(
+          'Votre compte et votre dossier doivent être approuvés avant de passer en ligne.'
+        );
+        return;
+      }
+      void setCourierAvailability(firebaseUser.uid, isOnline ? 'offline' : 'online')
+        .then(() => refreshSession())
+        .catch(() => {
+          setAvailabilityError('Impossible de mettre à jour votre disponibilité pour le moment.');
+        });
+      return;
+    }
+    setOnlinePreview((prev) => !prev);
+  };
 
   return (
     <AppShell
@@ -37,19 +70,30 @@ export function CourierSpace({ onSwitchWorkspace }: CourierSpaceProps) {
       onSelectTab={setActiveTab}
       onSwitchWorkspace={onSwitchWorkspace}
       userSummary={{
-        name: courier.fullName,
-        subtitle: 'Conducteur démo · Dakar Nord',
+        name: courierProfile?.fullName ?? demoCourier.fullName,
+        subtitle: courierProfile
+          ? `Moto · ${courierProfile.availabilityStatus === 'online' ? 'En ligne' : 'Hors ligne'}`
+          : 'Conducteur démo · Dakar Nord',
       }}
     >
       <div className="space-y-6">
         <DemoBanner compact />
 
+        {availabilityError ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-[#C93B2B]/30 bg-[#FDF1EF] px-4 py-3 text-sm text-[#8F261A]"
+          >
+            {availabilityError}
+          </div>
+        ) : null}
+
         {activeTab === 'missions' ? (
           <CourierMissionsView
-            courier={courier}
+            courier={demoCourier}
             deliveries={DEMO_DELIVERIES}
-            onlinePreview={onlinePreview}
-            onToggleOnline={() => setOnlinePreview((prev) => !prev)}
+            onlinePreview={isOnline}
+            onToggleOnline={handleToggleOnline}
             onSelectDelivery={setSelectedDelivery}
           />
         ) : null}
@@ -65,7 +109,7 @@ export function CourierSpace({ onSwitchWorkspace }: CourierSpaceProps) {
           />
         ) : null}
 
-        {activeTab === 'profile' ? <CourierProfileView courier={courier} /> : null}
+        {activeTab === 'profile' ? <CourierProfileView courier={demoCourier} /> : null}
       </div>
 
       <DeliveryDetailSheet

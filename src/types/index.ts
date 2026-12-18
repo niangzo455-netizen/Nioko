@@ -2,7 +2,7 @@ export type UserRole = 'merchant' | 'courier' | 'admin';
 
 export type SelfAssignableRole = 'merchant' | 'courier';
 
-export type WorkspaceId = 'home' | 'merchant' | 'courier' | 'admin' | 'design-system';
+export type WorkspaceId = 'home' | 'auth' | 'merchant' | 'courier' | 'admin' | 'design-system';
 
 export type PilotZoneId = 'camberene-2' | 'yoff' | 'parcelles-assainies';
 
